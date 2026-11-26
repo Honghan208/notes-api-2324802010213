@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Notes API - Bài 1, Bài 2</title>
+<title>notes-api-2324802010213 – Kết quả Bài 1–4</title>
 <style>
   :root { --bg:#fff; --fg:#1f2328; --muted:#59636e; --line:#d1d9e0; --head:#f6f8fa; --accent:#0969da; }
   @media (prefers-color-scheme: dark) {
@@ -271,6 +271,52 @@ CMD ["node", "src/server.js"]</code></pre>
   <p><strong>Câu 1. 2 triệu tài liệu thì sao?</strong> docsExamined của cách quét toàn bộ tăng tuyến tính: từ 2.001 lên khoảng 2.000.000 tài liệu cho mỗi truy vấn, tức thời gian từ 1 ms lên cỡ 1 giây (ước lượng). Dùng chỉ mục thì chỉ đọc các tài liệu khớp, khoảng 571.000. Tỉ số vẫn khoảng 3,5 lần vì tag docker chiếm 2/7 dữ liệu; chỉ mục có lợi hơn nhiều với điều kiện chọn lọc hơn. Route GET /notes còn sắp xếp theo createdAt, nên với 571.000 kết quả MongoDB phải sắp xếp trong bộ nhớ; cần chỉ mục ghép <code>{ tags: 1, createdAt: -1 }</code>. Với gói M0, mỗi truy vấn quét lâu chiếm tài nguyên dùng chung nên hạn mức 100 thao tác/giây bị nghẽn sớm. Ngoài ra, hiện 2.001 tài liệu chiếm 386 KB dữ liệu và khoảng 205 KB chỉ mục; nhân 1.000 lần được khoảng 590 MB, vượt giới hạn 512 MB của M0.</p>
   <p><strong>Câu 2. Vì sao lưu tệp trên Supabase và chỉ lưu URL?</strong> Một tài liệu MongoDB tối đa 16 MB và cả cụm M0 chỉ có 512 MB, còn Supabase cho 1 GB lưu trữ tệp. Tệp trong tài liệu làm phình dữ liệu cần nạp vào bộ nhớ, làm mọi truy vấn và sao lưu nặng hơn, và bị nhân 3 lần theo replica set. Kho đối tượng phục vụ tệp trực tiếp qua URL công khai (có CDN) mà không đi qua API, rẻ hơn và tách lưu trữ có cấu trúc khỏi dữ liệu nhị phân.</p>
   <p><strong>Câu 3. Con số 3 trong Atlas và HDFS?</strong> Mục tiêu chung là chịu lỗi và sẵn sàng cao: mất 1 máy vẫn còn 2 bản dữ liệu, và với Atlas vẫn còn đa số 2/3 để bầu primary mới. Khác nhau ở đơn vị nhân bản: Atlas nhân bản toàn bộ tập dữ liệu qua oplog (primary nhận ghi, secondary chép lại); HDFS nhân bản từng khối 128 MB của tệp, các khối rải trên nhiều DataNode, còn NameNode chỉ giữ metadata.</p>
+
+  <h1 id="bai4">Bài 4: Bảo mật ứng dụng đám mây</h1>
+  <p>API notes được khóa bằng ba lớp: bí mật chuyển từ tệp <code>.env</code> sang Codespaces Secrets, người dùng phải đăng nhập JWT và chỉ chạm được ghi chú của mình, thành phần phụ thuộc và image được quét bằng npm audit, Dependabot và Trivy.</p>
+
+  <h2>1. Bí mật</h2>
+  <ul>
+    <li><code>git log --all -p</code>: 0 chuỗi kết nối có mật khẩu, 0 khóa <code>sb_secret_</code>; tệp <code>.env</code> chưa từng được commit.</li>
+    <li>Codespaces Secrets: <code>MONGODB_URI</code>, <code>SUPABASE_URL</code>, <code>SUPABASE_SERVICE_KEY</code>, <code>JWT_SECRET</code> (32 byte ngẫu nhiên, 64 ký tự hex), chỉ cấp cho repo này. Sau Rebuild, tệp <code>.env</code> được bỏ khỏi thư mục repo.</li>
+    <li>Repo bật Secret Protection, Push protection, Dependency graph và Dependabot alerts.</li>
+  </ul>
+
+  <h2>2. Kiểm thử xác thực và phân quyền</h2>
+  <table>
+    <thead><tr><th>Kiểm thử</th><th>Kết quả</th></tr></thead>
+    <tbody>
+      <tr><td>Đăng ký sv1 / đăng nhập</td><td>201 / token JWT hạn 1 giờ</td></tr>
+      <tr><td>GET /notes không token · token giả · token đúng</td><td>401 · 401 · 200</td></tr>
+      <tr><td>Đăng nhập với <code>{"email":{"$gt":""}}</code></td><td>401, không lộ người dùng nào</td></tr>
+      <tr><td>sv2 GET / PUT / DELETE ghi chú của sv1</td><td>404 / 404 / 404 (không phải 403)</td></tr>
+      <tr><td>25 lần đăng nhập sai liên tiếp</td><td>20 lần đầu 401, từ lần 21 nhận 429 (Retry-After: 900)</td></tr>
+      <tr><td>Body JSON lớn hơn 100 KB</td><td>413</td></tr>
+      <tr><td>Header helmet</td><td>HSTS, X-Frame-Options, X-Content-Type-Options, CSP; bỏ X-Powered-By</td></tr>
+      <tr><td>Mật khẩu trong collection users</td><td>Chỉ có bản băm bcrypt <code>$2b$10$…</code></td></tr>
+    </tbody>
+  </table>
+
+  <h2>3. Quét lỗ hổng (Trivy, HIGH + CRITICAL)</h2>
+  <p><code>npm audit --omit=dev</code>: found 0 vulnerabilities. Dependabot: 0 cảnh báo đang mở.</p>
+  <table>
+    <thead><tr><th>Image</th><th>Kích thước (đĩa / nén)</th><th>HIGH</th><th>CRITICAL</th><th>Phân bố</th></tr></thead>
+    <tbody>
+      <tr><td>node:22-alpine (notes-api:alpine)</td><td>289 MB / 71,4 MB</td><td>10</td><td>0</td><td>Hệ điều hành Alpine 3.24.4: 0; thư viện Node: 10</td></tr>
+      <tr><td>node:22 (notes-api:full)</td><td>1,67 GB / 419 MB</td><td>479</td><td>20</td><td>Hệ điều hành Debian 12.15: 489 (469 HIGH, 20 CRITICAL); thư viện Node: 10</td></tr>
+    </tbody>
+  </table>
+  <p>Cả 10 lỗ hổng thư viện Node nằm trong <code>/usr/local/lib/node_modules/npm</code> (brace-expansion, ip-address, pacote, picomatch, sigstore) đi kèm image gốc, không nằm trong <code>/app</code> của ứng dụng. Có thể loại bỏ bằng build nhiều giai đoạn và xóa npm khỏi image chạy.</p>
+
+  <h2>4. Quyết định rủi ro: Atlas Network Access 0.0.0.0/0</h2>
+  <table>
+    <thead><tr><th>Nội dung</th><th>Phân tích</th></tr></thead>
+    <tbody>
+      <tr><td>Rủi ro cụ thể</td><td>Mọi máy trên Internet đều mở được kết nối TLS tới cụm Atlas. Nếu chuỗi kết nối bị lộ (commit nhầm, log, máy bị nhiễm mã độc) thì kẻ tấn công dùng được ngay, không bị chặn theo IP. Cụm cũng lộ ra cho dò quét, thử mật khẩu và lỗ hổng chưa vá của máy chủ MongoDB.</td></tr>
+      <tr><td>Biện pháp bù trừ đang có</td><td>User <code>notes_app</code> chỉ có <code>readWrite@notes</code>, không quản trị và không đụng cơ sở dữ liệu khác; mật khẩu ngẫu nhiên do Atlas sinh; Atlas bắt buộc TLS và xác thực SCRAM; bí mật nằm trong Codespaces Secrets, không nằm trong mã (Push protection chặn lỡ tay); ứng dụng thêm JWT, phân quyền theo owner, sanitizeFilter, rate limit.</td></tr>
+      <tr><td>Phương án tốt hơn nếu có ngân sách</td><td>Chạy API ở nơi có IP ra cố định (VPS, NAT Gateway, Vercel Static IP) rồi chỉ cho phép IP đó; hoặc dùng cụm trả phí với Private Endpoint (AWS PrivateLink) hay VPC peering để cơ sở dữ liệu không có đường vào từ Internet; kèm cảnh báo đăng nhập bất thường và xoay vòng mật khẩu định kỳ.</td></tr>
+    </tbody>
+  </table>
 
 </main>
 </body>
