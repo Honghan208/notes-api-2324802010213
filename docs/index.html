@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>notes-api-2324802010213 – Kết quả Bài 1–4</title>
+<title>notes-api-2324802010213 – Kết quả Bài 1–5</title>
 <style>
   :root { --bg:#fff; --fg:#1f2328; --muted:#59636e; --line:#d1d9e0; --head:#f6f8fa; --accent:#0969da; }
   @media (prefers-color-scheme: dark) {
@@ -318,6 +318,36 @@ CMD ["node", "src/server.js"]</code></pre>
     </tbody>
   </table>
 
+
+  <h1 id="bai5">Bài 5: Triển khai qua các mô hình dịch vụ (PaaS, IaaS, SaaS)</h1>
+  <p>Cùng một API notes được kiểm thử tự động, chạy CI trên GitHub Actions và triển khai lên Vercel (PaaS).</p>
+
+  <h2>1. Kiểm thử và CI</h2>
+  <ul>
+    <li><code>npm test</code> (node:test + supertest): 4 test, đạt 4/4.</li>
+    <li>GitHub Actions: lần đầu xanh, lần cố ý sửa 401 thành 402 thì đỏ ở bước <code>npm test</code>, sau khi sửa lại thì xanh.</li>
+  </ul>
+
+  <h2>2. Triển khai PaaS (Vercel, vùng sin1)</h2>
+  <p>URL: <a href="https://notes-api-2324802010213.vercel.app">notes-api-2324802010213.vercel.app</a></p>
+  <table>
+    <thead><tr><th>Kiểm thử qua Vercel</th><th>Kết quả</th></tr></thead>
+    <tbody>
+      <tr><td>Đăng ký sv3 / đăng nhập</td><td>201 / token JWT</td></tr>
+      <tr><td>GET /notes: không token · token giả · token đúng</td><td>401 · 401 · 200</td></tr>
+      <tr><td>Đăng nhập với <code>{"email":{"$gt":""}}</code></td><td>401</td></tr>
+      <tr><td>sv2 GET / PUT / DELETE ghi chú của sv1</td><td>404 / 404 / 404</td></tr>
+    </tbody>
+  </table>
+
+  <h2>3. Độ trễ (giây)</h2>
+  <table>
+    <thead><tr><th>Mô hình</th><th>Lần đầu (cold start)</th><th>Trung bình 4 lần sau</th></tr></thead>
+    <tbody>
+      <tr><td>PaaS - Vercel (sin1)</td><td>1.164</td><td>0.055</td></tr>
+      <tr><td>IaaS - Azure VM</td><td colspan="2">chưa thực hiện</td></tr>
+    </tbody>
+  </table>
 </main>
 </body>
 </html>
